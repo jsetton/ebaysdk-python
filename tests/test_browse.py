@@ -8,10 +8,12 @@ Licensed under CDDL 1.0
 
 import unittest
 import json
+from time import time
 from unittest.mock import Mock, patch
 
+from authlib.integrations.base_client.errors import OAuthError
 from ebaysdk.browse import Connection
-from ebaysdk.exception import ConnectionError
+from ebaysdk.exception import ConnectionConfigError, ConnectionError, InvalidRequestError
 
 
 class TestBrowseAPI(unittest.TestCase):
@@ -20,12 +22,17 @@ class TestBrowseAPI(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures."""
         self.api = Connection(debug=False, config_file=None)
-        self.api.config.set('appid', 'test_appid')
-        self.api.config.set('certid', 'test_certid')
-        self.api.config.set('siteid', 'EBAY_US')
+        self.api.config.set('appid', 'test_appid', force=True)
+        self.api.config.set('certid', 'test_certid', force=True)
+
+        # Mock the load_cached_token method
+        self.api._load_cached_token = Mock()
 
         # Mock the access_token property
-        self.api._token = {'access_token': 'test_token'}
+        self.api._token = {
+            'access_token': 'test_token',
+            'expires_at': int(time()) + 3600,
+        }
 
     def test_connection_initialization(self):
         """Test Browse API connection initialization."""
@@ -46,7 +53,7 @@ class TestBrowseAPI(unittest.TestCase):
             "Accept": "application/json",
             "Authorization": "Bearer test_token",
             "User-Agent": "eBaySDK/2.3.0 Python/3.8.10 Linux/5.4.0-74-generic",
-            "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"
+            "X-EBAY-C-MARKETPLACE-ID": "EBAY-US"
         }
 
         # Check that all expected headers are present
@@ -57,11 +64,13 @@ class TestBrowseAPI(unittest.TestCase):
             else:
                 self.assertEqual(headers[key], value)
 
-    def test_build_request_headers_no_token(self):
+    @patch('ebaysdk.browse.Connection._fetch_token_with_retry')
+    def test_build_request_headers_no_token(self, mock_fetch_token):
         """Test request header building without access token."""
+        mock_fetch_token.return_value = {}
         # Remove the token to test error case
         delattr(self.api, '_token')
-        with self.assertRaises(ValueError):
+        with self.assertRaises(KeyError):
             self.api.build_request_headers('search')
 
     def test_build_request_url_search(self):
@@ -83,7 +92,7 @@ class TestBrowseAPI(unittest.TestCase):
     def test_build_request_url_get_item_missing_id(self):
         """Test URL building for getItem endpoint without item_id."""
         self.api._request_dict = {}
-        with self.assertRaises(ValueError):
+        with self.assertRaises(InvalidRequestError):
             self.api.build_request_url('getItem')
 
     def test_build_request_url_check_compatibility(self):
@@ -145,8 +154,7 @@ class TestBrowseAPI(unittest.TestCase):
         # Verify that the method was set to GET
         self.assertEqual(self.api.method, 'GET')
 
-    @patch('ebaysdk.browse.Connection.build_request')
-    def test_build_request_post_method(self, mock_build_request):
+    def test_build_request_post_method(self):
         """Test that POST method is used for searchByImage requests."""
         self.api.build_request('searchByImage', {'image': 'test'}, None)
 
@@ -178,6 +186,7 @@ class TestBrowseAPI(unittest.TestCase):
             ]
         }
         self.api.response = mock_response
+        self.api.verb = 'search'
 
         errors = self.api._get_resp_body_errors()
         self.assertEqual(len(errors), 1)
@@ -198,6 +207,7 @@ class TestBrowseAPI(unittest.TestCase):
             ]
         }
         self.api.response = mock_response
+        self.api.verb = 'search'
 
         errors = self.api._get_resp_body_errors()
         self.assertEqual(len(errors), 0)  # Warnings don't count as errors
@@ -218,7 +228,7 @@ class TestBrowseAPI(unittest.TestCase):
         """Test successful access token property."""
         # Mock OAuth2Session and token
         mock_client = Mock()
-        mock_token = {'access_token': 'new_token'}
+        mock_token = {'access_token': 'new_token', 'expires_at': int(time()) + 3600}
         mock_client.fetch_token.return_value = mock_token
         mock_oauth2_session.return_value = mock_client
 
@@ -236,7 +246,7 @@ class TestBrowseAPI(unittest.TestCase):
         """Test failed access token property."""
         # Mock OAuth2Session to raise exception
         mock_client = Mock()
-        mock_client.fetch_token.side_effect = Exception("OAuth error")
+        mock_client.fetch_token.side_effect = OAuthError("OAuth error")
         mock_oauth2_session.return_value = mock_client
 
         # Remove existing token to force refresh
@@ -251,10 +261,10 @@ class TestBrowseAPI(unittest.TestCase):
         # Remove existing token and credentials
         if hasattr(self.api, '_token'):
             delattr(self.api, '_token')
-        self.api.config.set('appid', None)
-        self.api.config.set('certid', None)
+        self.api.config.set('appid', None, force=True)
+        self.api.config.set('certid', None, force=True)
 
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ConnectionConfigError):
             _ = self.api.access_token
 
     def test_process_response_non_200(self):

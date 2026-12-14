@@ -19,7 +19,7 @@ from ebaysdk import log, UserAgent
 from ebaysdk.connection import BaseConnection, HTTP_SSL
 from ebaysdk.config import Config
 from ebaysdk.utils import smart_encode, smart_encode_request_data
-from ebaysdk.exception import ConnectionError
+from ebaysdk.exception import ConnectionConfigError, ConnectionError, InvalidRequestError
 from requests import Request
 from requests.exceptions import ConnectionError as RequestsConnectionError, RequestException, Timeout
 
@@ -152,7 +152,7 @@ class Connection(BaseConnection):
         # Handle item_id parameter for getItem and checkCompatibility
         if verb in ['getItem', 'checkCompatibility']:
             if not self._request_dict or 'item_id' not in self._request_dict:
-                raise ValueError('item_id is required for getItem and checkCompatibility')
+                raise InvalidRequestError('item_id is required for getItem and checkCompatibility')
             endpoint = endpoint.format(item_id=self._request_dict['item_id'])
 
         return base_url + endpoint
@@ -302,7 +302,7 @@ class Connection(BaseConnection):
         client_secret = self.config.get('certid')
 
         if not client_id or not client_secret:
-            raise ValueError(
+            raise ConnectionConfigError(
                 'appid (client id) and certid (client secret) are required for OAuth'
             )
 

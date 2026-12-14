@@ -15,6 +15,7 @@ import webbrowser
 
 from requests import Request, Session
 from requests.adapters import HTTPAdapter
+from requests.exceptions import RequestException
 from urllib3.util.retry import Retry
 
 from xml.dom.minidom import parseString
@@ -193,14 +194,17 @@ class BaseConnection(object):
             self.parallel._add_request(self)
             return None
 
-        self.response = self.session.send(self.request,
-                                          verify=True,
-                                          proxies=self.proxies,
-                                          timeout=self.timeout,
-                                          allow_redirects=True
-                                          )
-
-        self.session.close()
+        try:
+            self.response = self.session.send(self.request,
+                                              verify=True,
+                                              proxies=self.proxies,
+                                              timeout=self.timeout,
+                                              allow_redirects=True
+                                              )
+        except RequestException as e:
+            raise ConnectionError(str(e)) from e
+        finally:
+            self.session.close()
 
         log.debug('RESPONSE (%s):' % self._request_id)
         log.debug('elapsed time=%s' % self.response.elapsed)
