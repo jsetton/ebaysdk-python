@@ -15,6 +15,7 @@ import webbrowser
 
 from requests import Request, Session
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from xml.dom.minidom import parseString
 from xml.parsers.expat import ExpatError
@@ -63,8 +64,14 @@ class BaseConnection(object):
             }
 
         self.session = Session()
-        self.session.mount('http://', HTTPAdapter(max_retries=3))
-        self.session.mount('https://', HTTPAdapter(max_retries=3))
+        retry_strategy = Retry(
+            total=3,
+            backoff_factor=1.0,
+            status_forcelist=(429, 500, 502, 503, 504),
+            raise_on_status=False,
+        )
+        self.session.mount('http://', HTTPAdapter(max_retries=retry_strategy))
+        self.session.mount('https://', HTTPAdapter(max_retries=retry_strategy))
 
         self.parallel = parallel
 
