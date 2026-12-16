@@ -40,7 +40,7 @@ class TestBrowseAPI(unittest.TestCase):
 
         self.assertEqual(api.config.get('domain'), 'api.ebay.com')
         self.assertEqual(api.config.get('uri'), '/buy/browse/v1')
-        self.assertEqual(api.config.get('siteid'), 'EBAY-US')
+        self.assertEqual(api.config.get('siteid'), 'EBAY_US')
         self.assertEqual(api.config.get('version'), 'v1')
         self.assertEqual(api.config.get('service'), 'BrowseAPI')
 
@@ -52,19 +52,11 @@ class TestBrowseAPI(unittest.TestCase):
             "Content-Type": "application/json",
             "Accept": "application/json",
             "Authorization": "Bearer test_token",
-            "User-Agent": "eBaySDK/2.3.0 Python/3.8.10 Linux/5.4.0-74-generic",
-            "X-EBAY-C-MARKETPLACE-ID": "EBAY-US"
+            "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
         }
+        self.assertEqual(headers, expected_headers)
 
-        # Check that all expected headers are present
-        for key, value in expected_headers.items():
-            if key == "User-Agent":
-                # User-Agent format may vary, just check it exists
-                self.assertIn(key, headers)
-            else:
-                self.assertEqual(headers[key], value)
-
-    @patch('ebaysdk.browse.Connection._fetch_token_with_retry')
+    @patch("ebaysdk.connection.OAuth2Session.fetch_token")
     def test_build_request_headers_no_token(self, mock_fetch_token):
         """Test request header building without access token."""
         mock_fetch_token.return_value = {}
@@ -149,17 +141,17 @@ class TestBrowseAPI(unittest.TestCase):
     @patch('ebaysdk.browse.Connection.build_request')
     def test_build_request_get_method(self, mock_build_request):
         """Test that GET method is used for search requests."""
-        self.api.build_request('search', {'q': 'test'}, None)
+        method = self.api.build_request_method("search")
 
-        # Verify that the method was set to GET
-        self.assertEqual(self.api.method, 'GET')
+        # Verify that the request method is GET
+        self.assertEqual(method, 'GET')
 
     def test_build_request_post_method(self):
         """Test that POST method is used for searchByImage requests."""
-        self.api.build_request('searchByImage', {'image': 'test'}, None)
+        method = self.api.build_request_method("searchByImage")
 
-        # Verify that the method was set to POST
-        self.assertEqual(self.api.method, 'POST')
+        # Verify that the request method is POST
+        self.assertEqual(method, 'POST')
 
     def test_get_resp_body_errors_no_errors(self):
         """Test error parsing with no errors."""
@@ -223,14 +215,12 @@ class TestBrowseAPI(unittest.TestCase):
         errors = self.api._get_resp_body_errors()
         self.assertEqual(len(errors), 0)  # Should return early for non-200 status
 
-    @patch('ebaysdk.browse.OAuth2Session')
-    def test_access_token_property_success(self, mock_oauth2_session):
+    @patch('ebaysdk.connection.OAuth2Session.fetch_token')
+    def test_access_token_property_success(self, mock_fetch_token):
         """Test successful access token property."""
-        # Mock OAuth2Session and token
-        mock_client = Mock()
+        # Mock fetch token
         mock_token = {'access_token': 'new_token', 'expires_at': int(time()) + 3600}
-        mock_client.fetch_token.return_value = mock_token
-        mock_oauth2_session.return_value = mock_client
+        mock_fetch_token.return_value = mock_token
 
         # Remove existing token to force refresh
         if hasattr(self.api, '_token'):
@@ -241,13 +231,11 @@ class TestBrowseAPI(unittest.TestCase):
         self.assertEqual(token, 'new_token')
         self.assertEqual(self.api._token, mock_token)
 
-    @patch('ebaysdk.browse.OAuth2Session')
-    def test_access_token_property_failure(self, mock_oauth2_session):
+    @patch('ebaysdk.connection.OAuth2Session.fetch_token')
+    def test_access_token_property_failure(self, mock_fetch_token):
         """Test failed access token property."""
-        # Mock OAuth2Session to raise exception
-        mock_client = Mock()
-        mock_client.fetch_token.side_effect = OAuthError("OAuth error")
-        mock_oauth2_session.return_value = mock_client
+        # Mock fetch token to raise exception
+        mock_fetch_token.side_effect = OAuthError("OAuth error")
 
         # Remove existing token to force refresh
         if hasattr(self.api, '_token'):
